@@ -144,6 +144,18 @@ label.f{display:grid;gap:4px;font-size:14px;font-weight:800;color:var(--mute)}
     <div class="row"><button id="btnStart" disabled>Start game</button><button class="ghost" id="btnQuit">End</button></div>
   </div>
   <div class="names" id="names"></div>
+  <style>
+  .settings{margin-top:22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;align-items:end}
+  .settings .tog{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:800}
+  .settings .tog input{width:24px;height:24px;accent-color:var(--accent)}
+  .settings input[type=range]{padding:0;border:0;background:transparent;accent-color:var(--accent);height:44px}
+  </style>
+  <div class="card settings">
+    <label class="f">Lobby music<select id="mLobby"></select></label>
+    <label class="f">Question music<select id="mGame"></select></label>
+    <label class="f">Volume<input type="range" id="mVol" min="0" max="100" aria-label="Music volume"></label>
+    <label class="tog"><input type="checkbox" id="autoAdv"> Auto-advance (no clicking)</label>
+  </div>
   <p class="muted" id="lobbyStatus">Starting up...</p>
 </div></section>
 
@@ -177,7 +189,7 @@ label.f{display:grid;gap:4px;font-size:14px;font-weight:800;color:var(--mute)}
 @media(max-width:600px){.answers{grid-template-columns:minmax(0,1fr)}}
 </style>
 <section id="hq" class="view">
-  <div class="bar"><span id="hqNum"></span><span id="hqTitle" class="muted"></span><button class="small" id="btnSkip">Skip</button></div>
+  <div class="bar"><span id="hqNum"></span><span id="hqTitle" class="muted"></span><div class="row"><button class="ghost small" id="btnMute" aria-label="Mute music">🔊</button><button class="ghost small" id="btnPause">⏸ Pause</button><button class="small" id="btnSkip">Skip</button></div></div>
   <div class="qtext" id="hqText"></div>
   <div class="mid">
     <div class="timer" id="hqTimer">20</div>
@@ -192,13 +204,20 @@ label.f{display:grid;gap:4px;font-size:14px;font-weight:800;color:var(--mute)}
 #scores h1{text-align:center;font-size:clamp(40px,6vw,64px);margin:10px 0 24px}
 .board{display:grid;gap:10px;max-width:760px;margin:0 auto;width:100%}
 .board div{display:flex;justify-content:space-between;gap:12px;background:var(--panel);border-radius:12px;padding:14px 20px;font-size:clamp(20px,2.6vw,30px);font-weight:800}
-#board div:first-child{background:var(--accent);color:#14162b}
+#board{position:relative;max-width:760px;margin:0 auto;width:100%}
+.brow{position:absolute;left:0;right:0;top:0;height:60px;display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--panel);border-radius:12px;padding:0 20px;font-size:clamp(20px,2.6vw,30px);font-weight:800;transition:transform .9s cubic-bezier(.2,.8,.2,1),background .4s,color .4s,opacity .5s}
+.brow.lead{background:var(--accent);color:#14162b}
+.brow .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brow .mv{font-size:.6em;margin-left:10px;opacity:0;transition:opacity .4s}
+.brow .mv.show{opacity:1}.brow .mv.up{color:#3fd16b}.brow .mv.dn{color:#ff6b7f}.brow.lead .mv.up{color:#1d7a0a}.brow.lead .mv.dn{color:#b0152f}
+.brow small{font-size:.6em;opacity:.8;margin-left:8px}
 .board small{font-size:.6em;opacity:.8;margin-left:8px}
 </style>
 <section id="scores" class="view"><div class="wrap">
   <h1>Scoreboard</h1>
-  <div class="board" id="board"></div>
-  <div class="row" style="justify-content:center;margin-top:26px"><button id="btnNext">Next question</button></div>
+  <div id="board"></div>
+  <p class="muted" id="autoNote" style="text-align:center;margin:18px 0 0;min-height:1.5em"></p>
+  <div class="row" style="justify-content:center;margin-top:10px"><button id="btnNext">Next question</button><button class="ghost" id="btnPause2">⏸ Pause</button></div>
 </div></section>
 
 <!-- ============ HOST: PODIUM ============ -->
@@ -491,6 +510,108 @@ function shrink(file, maxSide) {
 }
 
 // ---------- routing ----------
+
+// ---------- music: original tracks synthesized in the browser ----------
+const Music = (() => {
+  let ctx = null, master = null, bus = null, timer = null, cur = null, step = 0, next = 0, noiseBuf = null;
+  let vol = 0.6, muted = false, ducked = false;
+  const mf = m => 440 * Math.pow(2, (m - 69) / 12);
+  const CH = { maj: [0, 4, 7, 12], min: [0, 3, 7, 12], maj7: [0, 4, 7, 11], min7: [0, 3, 7, 10], dom7: [0, 4, 7, 10] };
+  const melody = (list, shift) => { const out = []; list.forEach(([m, n]) => { out.push(m ? [m + shift, n] : null); for (let k = 1; k < n; k++) out.push(null); }); return out; };
+  // Jingle Bells (James Lord Pierpont, 1857, public domain)
+  const JA = [[64,4],[64,4],[64,8],[64,4],[64,4],[64,8],[64,4],[67,4],[60,6],[62,2],[64,16]];
+  const JB = [[65,4],[65,4],[65,6],[65,2],[65,4],[64,4],[64,4],[64,2],[64,2],[64,4],[62,4],[62,4],[64,4],[62,8],[67,8]];
+  const JC = [[65,4],[65,4],[65,4],[65,4],[65,4],[64,4],[64,4],[64,2],[64,2],[67,4],[67,4],[65,4],[62,4],[60,16]];
+  const C = [48,'maj'], F = [41,'maj'], G = [43,'maj'], D7 = [50,'dom7'];
+  const TRACKS = {
+    gameshow: { name: 'Game show (upbeat)', bpm: 124, chords: [[48,'maj'],[45,'min'],[41,'maj'],[43,'maj']],
+      kick: 'x...x...x...x...', snare: '....x.......x...', hat: '..x...x...x...x.', bass: 'x..x..x.x..x..o.', bassG: .26,
+      arp: '0123212301232123', arpWave: 'square', arpG: .032 },
+    countdown: { name: 'Countdown (tense)', bpm: 146, chords: [[45,'min'],[45,'min'],[41,'maj'],[40,'maj']],
+      kick: 'x...x...x...x...', snare: '....x.......x..x', hat: 'xxxxxxxxxxxxxxxx', hatG: .03, bass: 'x.x.x.x.x.x.x.x.', bassWave: 'sawtooth', bassG: .07,
+      arp: '0.1.2.1.0.1.2.3.', arpWave: 'square', arpG: .028, arpOct: 24 },
+    jingle: { name: 'Jingle Bells', bpm: 132, chords: [C,C,C,C,F,C,D7,G,C,C,C,C,F,C,G,C],
+      kick: 'x.......x.......', kickG: .5, hat: 'x.x.x.x.x.x.x.x.', hatG: .05, bass: 'x.......f.......', bassG: .26, bassLen: 6,
+      mel: melody([...JA, ...JB, ...JA, ...JC], 12), melWave: 'triangle', melG: .14 },
+    chill: { name: 'Chill', bpm: 80, chords: [[53,'maj7'],[52,'min7'],[50,'min7'],[48,'maj7']],
+      kick: 'x.........x.....', kickG: .5, snare: '....x.......x...', snareG: .08, hat: '..x...x...x...x.', hatG: .025,
+      bass: 'x.......x.....f.', bassWave: 'sine', bassG: .32, bassLen: 6, arp: '0...2...1...3...', arpWave: 'triangle', arpG: .06, arpLen: 3, pad: true, padG: .025 },
+    arcade: { name: 'Arcade', bpm: 152, chords: [[48,'maj'],[43,'maj'],[45,'min'],[41,'maj']],
+      kick: 'x.......x.......', snare: '....x.......x...', hat: 'x.x.x.x.x.x.x.x.', hatG: .04, bass: 'x.o.x.o.x.o.x.o.', bassWave: 'square', bassG: .06, bassLen: 1.5,
+      arp: '0123012301230123', arpWave: 'square', arpG: .028, arpOct: 24, arpLen: .9 }
+  };
+  function init() {
+    if (ctx) return true;
+    try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return false; }
+    master = ctx.createGain(); master.connect(ctx.destination);
+    bus = ctx.createGain(); bus.connect(master);
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate / 2, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    level(); return true;
+  }
+  function level() {
+    if (!ctx) return;
+    master.gain.setTargetAtTime(muted ? 0 : vol, ctx.currentTime, 0.05);
+    bus.gain.setTargetAtTime(ducked ? 0.3 : 1, ctx.currentTime, 0.25);
+  }
+  function tone(f, t, dur, type, g, out) {
+    const o = ctx.createOscillator(), e = ctx.createGain();
+    o.type = type; o.frequency.value = f;
+    e.gain.setValueAtTime(0.0001, t); e.gain.exponentialRampToValueAtTime(g, t + 0.01); e.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(e); e.connect(out || bus); o.start(t); o.stop(t + dur + 0.05);
+  }
+  function noise(t, dur, hp, g) {
+    const n = ctx.createBufferSource(), f = ctx.createBiquadFilter(), e = ctx.createGain();
+    n.buffer = noiseBuf; f.type = 'highpass'; f.frequency.value = hp;
+    e.gain.setValueAtTime(g, t); e.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(f); f.connect(e); e.connect(bus); n.start(t); n.stop(t + dur + 0.02);
+  }
+  function kick(t, g) {
+    const o = ctx.createOscillator(), e = ctx.createGain();
+    o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.12);
+    e.gain.setValueAtTime(g, t); e.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    o.connect(e); e.connect(bus); o.start(t); o.stop(t + 0.25);
+  }
+  function playStep(tr, i, t) {
+    const sd = 60 / tr.bpm / 4, s = i % 16, bar = Math.floor(i / 16);
+    const [root, q] = tr.chords[bar % tr.chords.length], tones = CH[q];
+    if (tr.kick && tr.kick[s] === 'x') kick(t, tr.kickG ?? 0.7);
+    if (tr.snare && tr.snare[s] === 'x') noise(t, 0.14, 1200, tr.snareG ?? 0.2);
+    if (tr.hat && tr.hat[s] === 'x') noise(t, 0.035, 7000, tr.hatG ?? 0.06);
+    if (tr.bass && tr.bass[s] !== '.') { const c = tr.bass[s]; tone(mf(root - 12 + (c === 'o' ? 12 : c === 'f' ? 7 : 0)), t, sd * (tr.bassLen ?? 1.8), tr.bassWave ?? 'triangle', tr.bassG ?? 0.22); }
+    if (tr.arp && tr.arp[s] !== '.') tone(mf(root + (tr.arpOct ?? 12) + tones[+tr.arp[s] % tones.length]), t, sd * (tr.arpLen ?? 1.2), tr.arpWave ?? 'square', tr.arpG ?? 0.04);
+    if (tr.pad && s === 0) tones.slice(0, 3).forEach(iv => tone(mf(root + 12 + iv), t, sd * 15, 'sine', tr.padG ?? 0.03));
+    if (tr.mel) { const m = tr.mel[i % tr.mel.length]; if (m) tone(mf(m[0]), t, sd * m[1] * 0.9, tr.melWave ?? 'square', tr.melG ?? 0.06); }
+  }
+  function sched() {
+    if (!cur) return;
+    const sd = 60 / cur.bpm / 4;
+    if (next < ctx.currentTime - 0.3) next = ctx.currentTime + 0.05;   // tab was asleep: don't burst
+    while (next < ctx.currentTime + 0.15) { playStep(cur, step, next); next += sd; step++; }
+  }
+  return {
+    list: Object.entries(TRACKS).map(([k, v]) => [k, v.name]),
+    get current() { return cur ? cur.id : null; },
+    play(id) {
+      this.stop();
+      if (!TRACKS[id] || !init()) return;
+      ctx.resume(); cur = { ...TRACKS[id], id }; step = 0; next = ctx.currentTime + 0.08;
+      sched(); timer = setInterval(sched, 30);
+    },
+    stop() { clearInterval(timer); timer = null; cur = null; },
+    duck(on) { ducked = on; level(); },
+    setVol(v) { vol = v; level(); },
+    setMute(m) { muted = m; level(); },
+    sfx(kind) {
+      if (!init()) return; ctx.resume();
+      const t = ctx.currentTime + 0.02;
+      if (kind === 'tick') tone(1500, t, 0.05, 'square', 0.06, master);
+      if (kind === 'reveal') [72, 76, 79, 84].forEach((m, k) => tone(mf(m), t + k * 0.08, 0.6, 'triangle', 0.22, master));
+      if (kind === 'win') [[67,0],[72,.15],[76,.3],[79,.45],[84,.6]].forEach(([m, d]) => tone(mf(m), t + d, d === .6 ? 1.4 : 0.3, 'square', 0.07, master));
+    }
+  };
+})();
+
 const params = new URLSearchParams(location.search);
 const joinCode = (params.get('join') || '').replace(/\D/g, '');
 if (joinCode) startPlayer(joinCode); else startHost();
@@ -723,6 +844,7 @@ function startHost() {
     // learn each pin picture's shape for fair scoring
     quiz.questions.forEach(x => { if (x.type === 'pin') { const im = new Image(); im.onload = () => { if (im.naturalWidth) x._aspect = im.naturalHeight / im.naturalWidth; }; im.src = x.image; } });
     show('lobby');
+    Music.play(settings.lobby);
     openPeer();
   }
 
@@ -858,19 +980,59 @@ function startHost() {
     $('btnStart').disabled = !all.length;
   }
 
-  $('btnStart').onclick = () => { qi = -1; nextQuestion(); };
+  // ---------- music + auto-advance settings ----------
+  const settings = Object.assign({ lobby: 'gameshow', game: 'countdown', vol: 60, auto: true }, store.get('qn_settings', {}) || {});
+  const saveSettings = () => store.set('qn_settings', settings);
+  const opts = sel => [...Music.list, ['off', 'Off']].map(([k, n]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
+  $('mLobby').innerHTML = opts(settings.lobby); $('mGame').innerHTML = opts(settings.game);
+  $('mVol').value = settings.vol; $('autoAdv').checked = settings.auto;
+  Music.setVol(settings.vol / 100);
+  $('mLobby').onchange = e => { settings.lobby = e.target.value; saveSettings(); Music.play(settings.lobby); };
+  $('mGame').onchange = e => { settings.game = e.target.value; saveSettings(); Music.play(settings.game); clearTimeout(previewT); previewT = setTimeout(() => { if (phase === 'lobby') Music.play(settings.lobby); }, 6000); };
+  let previewT = null;
+  $('mVol').oninput = e => { settings.vol = +e.target.value; Music.setVol(settings.vol / 100); };
+  $('mVol').onchange = saveSettings;
+  $('autoAdv').onchange = e => { settings.auto = e.target.checked; saveSettings(); };
+  let muted = false;
+  $('btnMute').onclick = () => { muted = !muted; Music.setMute(muted); $('btnMute').textContent = muted ? '🔇' : '🔊'; };
+
+  let advT = null, noteT = null, paused = false;
+  const autoOn = () => settings.auto && !paused;
+  function schedule(fn, ms) {
+    clearTimeout(advT); clearInterval(noteT); advT = null; $('autoNote').textContent = '';
+    if (!autoOn()) return;
+    advT = setTimeout(fn, ms);
+    if (phase === 'scores') {
+      const end = Date.now() + ms, label = qi + 1 < quiz.questions.length ? 'Next question' : 'Final results';
+      const tickNote = () => { const s = Math.max(0, Math.ceil((end - Date.now()) / 1000)); $('autoNote').textContent = `${label} in ${s}...`; if (!s) clearInterval(noteT); };
+      tickNote(); noteT = setInterval(tickNote, 250);
+    }
+  }
+  function goNext() { clearTimeout(advT); clearInterval(noteT); if (qi + 1 < quiz.questions.length) nextQuestion(); else finish(); }
+  function setPaused(v) {
+    paused = v;
+    for (const id of ['btnPause', 'btnPause2']) $(id).textContent = paused ? '▶ Resume' : '⏸ Pause';
+    if (paused) { clearTimeout(advT); clearInterval(noteT); $('autoNote').textContent = 'Paused'; }
+    else if (phase === 'reveal') schedule(showScores, 2000);
+    else if (phase === 'scores') schedule(goNext, 3000);
+  }
+  $('btnPause').onclick = () => setPaused(!paused);
+  $('btnPause2').onclick = () => setPaused(!paused);
+  for (const id of ['btnPause', 'btnPause2']) $(id).hidden = !settings.auto;
+
+  $('btnStart').onclick = () => { qi = -1; setPaused(false); for (const id of ['btnPause', 'btnPause2']) $(id).hidden = !settings.auto; Music.play(settings.game); nextQuestion(); };
   $('btnQuit').onclick = () => { stopGame(); show('home'); };
-  $('btnSkip').onclick = () => { if (phase === 'question') reveal(); else if (phase === 'reveal') showScores(); };
-  $('btnNext').onclick = () => { if (qi + 1 < quiz.questions.length) nextQuestion(); else finish(); };
+  $('btnSkip').onclick = () => { clearTimeout(advT); if (phase === 'question') reveal(); else if (phase === 'reveal') showScores(); };
+  $('btnNext').onclick = goNext;
   $('btnAgain').onclick = () => {
     for (const p of players.values()) { p.score = 0; p.streak = 0; p.answers = {}; }
     phase = 'lobby'; for (const p of players.values()) send(p, { t: 'lobby' });
-    renderNames(); show('lobby');
+    renderNames(); show('lobby'); Music.play(settings.lobby);
   };
   $('btnHome').onclick = () => { stopGame(); show('home'); };
 
   function stopGame() {
-    clearInterval(tick);
+    clearInterval(tick); clearTimeout(advT); clearInterval(noteT); Music.stop();
     for (const p of players.values()) send(p, { t: 'closed' });
     setTimeout(() => { try { peer && peer.destroy(); } catch {} peer = null; }, 300);
   }
@@ -898,7 +1060,11 @@ function startHost() {
 
   function nextQuestion() {
     qi++; phase = 'question';
+    clearTimeout(advT); clearInterval(noteT);
     const q = quiz.questions[qi];
+    for (const p of players.values()) p.prevScore = p.score;
+    if (Music.current !== settings.game) Music.play(settings.game);
+    Music.duck(false);
     shuf = q.type === 'order' ? shuffle(q.items.length) : [];
     $('hqNum').textContent = `Question ${qi + 1} of ${quiz.questions.length}`;
     $('hqTitle').textContent = quiz.title;
@@ -912,9 +1078,12 @@ function startHost() {
     const msg = qMessage(q, q.time);
     for (const p of players.values()) send(p, msg);
     clearInterval(tick);
+    let lastLeft = null;
     const upd = () => {
       const left = Math.max(0, Math.ceil(q.time - (performance.now() - qStart) / 1000));
       $('hqTimer').textContent = left;
+      if (left !== lastLeft && left > 0 && left <= 5 && lastLeft !== null) Music.sfx('tick');
+      lastLeft = left;
       if (left <= 0) reveal();
     };
     upd(); tick = setInterval(upd, 250);
@@ -973,6 +1142,8 @@ function startHost() {
     }
     $('btnSkip').textContent = 'Next';
     for (const p of players.values()) sendResult(p);
+    Music.duck(true); Music.sfx('reveal');
+    schedule(showScores, 3000);
   }
 
   function sendResult(p) {
@@ -982,13 +1153,36 @@ function startHost() {
 
   function showScores() {
     phase = 'scores';
-    const top = ranked().slice(0, 5);
-    $('board').innerHTML = top.map((p, i) => {
-      const a = p.answers[qi];
-      return `<div><span>${i + 1}. ${esc(p.name)}</span><span>${p.score}${a && a.pts ? `<small>+${a.pts}</small>` : ''}</span></div>`;
+    const all = [...players.values()];
+    const byName = (a, b) => a.name.localeCompare(b.name);
+    const before = [...all].sort((a, b) => (b.prevScore ?? 0) - (a.prevScore ?? 0) || byName(a, b));
+    const after = [...all].sort((a, b) => b.score - a.score || byName(a, b));
+    const N = Math.min(8, after.length), H = 70, shown = after.slice(0, N);
+    const board = $('board');
+    board.style.height = (N * H) + 'px';
+    board.innerHTML = shown.map(p => {
+      const from = before.indexOf(p), start = Math.min(from, N);
+      return `<div class="brow${from === 0 ? ' lead' : ''}" style="transform:translateY(${start * H}px);${from >= N ? 'opacity:0' : ''}">
+        <span class="nm"><b class="rk">${from + 1}</b>. ${esc(p.name)}<span class="mv"></span></span><span><span class="sc">${p.prevScore ?? 0}</span><small class="gain"></small></span></div>`;
     }).join('') || '<p class="muted">No players.</p>';
     $('btnNext').textContent = qi + 1 < quiz.questions.length ? 'Next question' : 'Final results';
     show('scores');
+    const rows = [...board.querySelectorAll('.brow')];
+    setTimeout(() => {
+      rows.forEach((el, k) => {
+        const p = shown[k], from = before.indexOf(p), d = from - k, gain = p.score - (p.prevScore ?? 0);
+        el.style.transform = `translateY(${k * H}px)`; el.style.opacity = 1;
+        el.classList.toggle('lead', k === 0);
+        el.querySelector('.rk').textContent = k + 1;
+        const mv = el.querySelector('.mv');
+        if (d && qi > 0) { mv.textContent = d > 0 ? `▲${d}` : `▼${-d}`; mv.className = 'mv show ' + (d > 0 ? 'up' : 'dn'); }
+        if (gain) el.querySelector('.gain').textContent = '+' + gain;
+        const sc = el.querySelector('.sc'), a = p.prevScore ?? 0, t0 = performance.now();
+        const step = now => { const f = Math.min(1, (now - t0) / 900); sc.textContent = Math.round(a + (p.score - a) * (1 - Math.pow(1 - f, 3))); if (f < 1) requestAnimationFrame(step); };
+        requestAnimationFrame(step);
+      });
+    }, 600);
+    schedule(goNext, 5000);
   }
 
   function finish() {
@@ -1001,6 +1195,7 @@ function startHost() {
     }).join('');
     $('rest').innerHTML = r.slice(3).map((p, i) => `<div><span>${i + 4}. ${esc(p.name)}</span><span>${p.score}</span></div>`).join('');
     show('podium');
+    Music.duck(false); Music.sfx('win'); setTimeout(() => { if (phase === 'end') Music.play(settings.lobby); }, 2200);
     for (const p of players.values()) send(p, { t: 'end', rank: rankOf(p), score: p.score, total: players.size });
   }
 }
