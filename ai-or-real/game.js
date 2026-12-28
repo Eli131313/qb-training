@@ -12,6 +12,9 @@ const ord = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', '
 let lockObj; const awake = async () => { try { lockObj = await navigator.wakeLock.request('screen'); } catch {} };
 document.addEventListener('visibilitychange', () => { if (!document.hidden && lockObj) awake(); });
 
+/* the host adds a small badge in the bottom right corner: keep buttons clear of it */
+const badge = () => document.body.classList.toggle('nb', !!$('nl-badge-frame')); new MutationObserver(badge).observe(document.body, { childList: true }); badge();
+
 /* ---------- sound: everything is synthesized, no files ---------- */
 const S = (() => {
   let c, out, mus, nb, on = true, vol = store.get('aor_vol', 60) / 100, mode = null, step = 0, tmr, nt = 0;
