@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>SeaWorld ride picker</title>
+<style>
+:root{color-scheme:light;--sea:#063b5c;--foam:#e6f4f8;--ink:#0a2233;--dim:#4c6473;--hot:#ff5a3c;--good:#0a7d5a;--mid:#9a5b00;--bad:#c22f1b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-text-size-adjust:100%}
+a{color:inherit}button,a.go{font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.w{max-width:680px;margin:auto;padding:0 18px}
+header{background:var(--sea);color:#fff;padding:16px 0 20px}
+#status{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px;color:#cfe6ef}
+#status button{background:#ffffff22;border:0;color:#fff;border-radius:22px;min-height:44px;padding:0 16px}
+h1{font-size:44px;line-height:1.03;margin:10px 0 6px;letter-spacing:-.02em}
+#why{margin:0 0 14px;color:#dceef5}
+.nums{display:flex;gap:26px;margin:0 0 16px}.nums b{display:block;font-size:30px;line-height:1.1}.nums span{font-size:14px;color:#cfe6ef}
+a.go{display:flex;align-items:center;justify-content:center;background:var(--hot);color:#2a0700;font-weight:700;text-decoration:none;min-height:54px;border-radius:14px;font-size:18px}
+#loc{background:#fff3cf;color:#4a3500;padding:12px 0;font-size:15px}#loc button{background:#4a3500;color:#fff;border:0;border-radius:10px;min-height:44px;padding:0 14px;margin-top:8px}
+#map{background:var(--foam)}#map svg{display:block;width:100%;height:auto;max-width:680px;margin:auto}
+.bar{display:flex;gap:8px;flex-wrap:wrap;padding:16px 0 4px}
+.bar button{border:1.5px solid #b9ced8;background:#fff;color:var(--ink);border-radius:22px;min-height:44px;padding:0 14px;font-size:15px}
+.bar button[aria-pressed=true]{background:var(--sea);border-color:var(--sea);color:#fff}
+ul{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:12px;align-items:center;border-bottom:1px solid #dde8ed;padding:12px 0}
+li a.r{display:contents;text-decoration:none}
+.t{text-align:center;font-size:28px;font-weight:700;line-height:1}.t small{display:block;font-size:13px;font-weight:500;color:var(--dim);margin-top:3px}
+.n b{font-size:18px;display:block}.n span{font-size:14px;color:var(--dim);display:block}.n .d{font-weight:600}
+.good{color:var(--good)!important}.mid{color:var(--mid)!important}.bad{color:var(--bad)!important}
+.done{border:1.5px solid #b9ced8;background:#fff;color:var(--ink);border-radius:12px;min-height:44px;padding:0 10px;font-size:14px}
+li.off{opacity:.55}
+footer{font-size:14px;color:var(--dim);padding:18px 0 40px}
+[hidden]{display:none!important}
+</style></head><body>
+<header><div class="w">
+<div id="status"><span id="fresh" role="status">Loading live waits...</span><button id="ref">Refresh</button></div>
+<h1 id="pick">Finding your ride</h1><p id="why"></p>
+<div class="nums" id="nums"></div>
+<a class="go" id="go" target="_blank" rel="noopener" hidden>Walk me there</a>
+</div></header>
+<div id="loc"><div class="w"><span id="locmsg">Turn on location so rides are ranked by how close you are.</span><br><button id="locbtn">Use my location</button></div></div>
+<div id="map"></div>
+<main class="w">
+<div class="bar" id="show"><button data-k="show" data-v="coast">Coasters</button><button data-k="show" data-v="big">Big rides</button><button data-k="show" data-v="all">All rides</button></div>
+<div class="bar" id="sort" style="padding-top:4px"><button data-k="sort" data-v="best">Best pick</button><button data-k="sort" data-v="deal">Best deal</button><button data-k="sort" data-v="near">Closest</button><button data-k="sort" data-v="wait">Shortest</button></div>
+<ul id="list"></ul>
+<footer>Tap a ride for walking directions. Tap Rode it to take a ride out of the running.<br><br>
+Best pick weighs how the line compares to usual (45%), wait plus walk (30%), and Google rating (25%). "Usual" is the ride's all-time average on Queue-Times. Walk times are estimates. Your location stays on your phone until you open directions.<br><br>
+<a href="https://queue-times.com/parks/20/queue_times">Powered by Queue-Times.com</a></footer>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+// id: [usual wait, lat, lng, place id, big ride, Google rating (null = too few reviews)]
+const R={
+10771:[12,32.764051,-117.2224937,'ChIJ61EZeImr3oARg1fRoBEepuQ',1,4.7],
+1434:[19,32.7664434,-117.2274132,'ChIJv8wIsWaq3oARl3t5pq1XviM',1,4.6],
+9101:[16,32.7645981,-117.2240367,'ChIJYY_5-XWr3oARTwlOftEOQfs',1,4.6],
+11977:[22,32.7652195,-117.2216203,'ChIJEfDcZa6r3oAR06USNKwkKnI',1,3.6],
+1425:[21,32.7639473,-117.2237973,'ChIJjbMAYGCq3oARC01YEQBNrZI',1,4.6],
+1433:[23,32.7658177,-117.2288956,'ChIJs8UnjGaq3oARjhO4tEQ3uHo',2,3.6],
+1429:[13,32.7676237,-117.2278499,'ChIJBTcqPWSq3oARHAtuWvf_w8Q',0,4.7],
+1432:[10,32.7654226,-117.2266623,'ChIJpy6fzWaq3oARPnyW7oGncRY',0,4],
+4737:[13,32.7647514,-117.22526,'ChIJ3-gZl2ar3oARe67izsTsZOA',0,null],
+12042:[8,32.7648536,-117.2261108,'ChIJ03uaHACr3oAR-cd1m1mcpaI',0,null],
+4736:[8,32.7645223,-117.2254793,'ChIJa1e8r4Sr3oARd5-kM1KCMQM',0,null],
+4735:[7,32.7645375,-117.2256134,'ChIJSSWFohyr3oARaxN1VVRzO8E',0,null],
+11990:[6,32.7650506,-117.2261663,'ChIJA7EiVuCr3oARyPtl5i7o8_Y',0,null],
+11992:[6,32.76495,-117.22614,'',0,null]};
+let live=[],err='',pos=null,watch=null,busy=false,S={show:'big',sort:'best',rode:{}};
+const today=new Date().toLocaleDateString('en-CA');
+try{const s=JSON.parse(localStorage.seaworld||'{}');S={...S,...s};if(s.day!==today)S.rode={}}catch{}
+const save=()=>{try{localStorage.seaworld=JSON.stringify({...S,day:today})}catch{}};
+const clamp=x=>Math.max(0,Math.min(1,x));
+const metres=(a,b,c,d)=>Math.hypot((a-c)*111320,(b-d)*111320*Math.cos(a*Math.PI/180));
+const dir=r=>'https://www.google.com/maps/dir/?api=1&travelmode=walking&destination='+(r.lat?r.lat+'%2C'+r.lng:encodeURIComponent(r.name+' SeaWorld San Diego'))+(r.pid?'&destination_place_id='+r.pid:'');
+function rides(){return live.map(x=>{
+  const k=R[x.id]||[],r={id:x.id,name:x.name,open:x.is_open,wait:x.wait_time,usual:k[0],lat:k[1],lng:k[2],pid:k[3],big:k[4],rate:k[5]};
+  r.posted=r.open&&r.wait>0;
+  r.ratio=r.posted&&r.usual?r.wait/r.usual:null;
+  r.m=pos&&r.lat?metres(pos.lat,pos.lng,r.lat,r.lng)*1.3:null;
+  r.walk=r.m==null?null:Math.max(1,Math.round(r.m/75));
+  r.score=r.posted?45*clamp(.75-.25*Math.log2(r.ratio||1))+30*clamp(1-(r.wait+(r.walk||0))/90)+25*clamp(((r.rate||3.5)-3)/2):-1;
+  return r})}
+const dealText=r=>!r.ratio?'':r.ratio<=.8?Math.round((1-r.ratio)*100)+'% shorter than usual':r.ratio<1.2?'About the usual wait':r.ratio.toFixed(1)+'x the usual wait';
+const dealCls=r=>!r.ratio?'':r.ratio<1.2?'good':r.ratio<2.5?'mid':'bad';
+const far=r=>r.m==null?'':r.m>1609?(r.m/1609).toFixed(1)+' mi away':r.walk+' min walk, '+Math.round(r.m*3.28/50)*50+' ft';
+function draw(){
+  const all=rides(),vis=all.filter(r=>S.show==='all'||(S.show==='big'?r.big:r.big===1));
+  const age=live.length?Math.round((Date.now()-Math.max(...live.map(x=>+new Date(x.last_updated))))/6e4):0;
+  $('fresh').textContent=err||(live.length?(age>20?'Old data: ':'Live, ')+'updated '+(age<1?'just now':age+' min ago'):'Loading live waits...');
+  const can=vis.filter(r=>r.posted&&!S.rode[r.id]).sort((a,b)=>b.score-a.score),p=can[0];
+  $('go').hidden=!p;
+  if(p){$('pick').textContent=p.name;$('go').href=dir(p);
+    const y=[];if(p.ratio===Math.min(...can.map(r=>r.ratio||99)))y.push('the best deal compared to its usual line');
+    if(p.wait===Math.min(...can.map(r=>r.wait)))y.push('the shortest wait');
+    if(p.m!=null&&p.m===Math.min(...can.map(r=>r.m??1e9)))y.push('the closest to you');
+    $('why').textContent=y.length?'Go here next. It has '.replace('It has',y[0].startsWith('the closest')?'It is':'It has')+y.join(' and ').replace('and the closest',"and it's the closest")+'.':'Go here next. Best mix of wait, walk and ride quality.';
+    $('nums').innerHTML=`<div><b>${p.wait} min</b><span>wait now</span></div><div><b>${p.usual??'?'} min</b><span>usual wait</span></div>`+(p.walk!=null?`<div><b>${p.walk>60?'Far':p.walk+' min'}</b><span>walk</span></div>`:'');
+  }else if(live.length){$('pick').textContent='Nothing to pick';$('why').textContent='No unridden rides have a posted wait right now. Try All rides, or undo one you rode.';$('nums').innerHTML=''}
+  else if(err){$('pick').textContent='No live waits';$('why').textContent='The feed did not answer. It will keep trying every minute.'}
+  const key={best:r=>-r.score,deal:r=>r.ratio??99,near:r=>r.m??1e9,wait:r=>r.posted?r.wait:999}[S.sort];
+  vis.sort((a,b)=>(!!S.rode[a.id]-!!S.rode[b.id])||(b.open-a.open)||key(a)-key(b));
+  $('list').innerHTML=vis.map(r=>`<li class="${S.rode[r.id]||!r.open?'off':''}"><a class="r" href="${esc(dir(r))}" target="_blank" rel="noopener"><div class="t">${r.posted?r.wait+'<small>min</small>':`<small>${r.open?'No time posted':'Closed'}</small>`}</div><div class="n"><b>${esc(r.name)}</b>${r.ratio?`<span class="d ${dealCls(r)}">${dealText(r)} (${r.usual} min)</span>`:''}<span>${far(r)}</span></div></a><button class="done" data-r="${+r.id}">${S.rode[r.id]?'Undo':'Rode it'}</button></li>`).join('');
+  document.querySelectorAll('[data-k]').forEach(b=>b.setAttribute('aria-pressed',S[b.dataset.k]===b.dataset.v));
+  // map: positions to scale, north up
+  const X=g=>34+(g+117.2292)*93620*.46,Y=l=>34+(32.7679-l)*111320*.46,W=400,H=278;
+  const pins=vis.filter(r=>r.lat).sort((a,b)=>(a===p)-(b===p)).map(r=>{const t=p&&r.id===p.id,c=t?'#ff5a3c':r.posted?'#063b5c':'#6f8794',x=X(r.lng),y=Y(r.lat),q=S.show==='all'&&!t?10:15;
+    return `<a href="${esc(dir(r))}" target="_blank" rel="noopener" aria-label="${esc(r.name)}"><circle cx="${x}" cy="${y}" r="${q}" fill="${c}" stroke="#fff" stroke-width="2"/><text x="${x}" y="${y+(q>12?4.5:3.5)}" text-anchor="middle" font-size="${q>12?13:10}" font-weight="700" fill="${t?'#2a0700':'#fff'}">${r.posted?r.wait:'-'}</text>${r.big&&S.show!=='all'?`<text x="${Math.min(W-6-r.name.length*3.4,Math.max(6+r.name.length*3.4,x))}" y="${y+([9101,11977].includes(r.id)?-20:28)}" text-anchor="middle" font-size="12" font-weight="600" fill="#0a2233">${esc(r.name.replace("Journey to ",""))}</text>`:''}</a>`}).join('');
+  let me='';if(pos){const x=X(pos.lng),y=Y(pos.lat);if(x>0&&x<W&&y>0&&y<H)me=`<circle cx="${x}" cy="${y}" r="13" fill="#1479ff33"/><circle cx="${x}" cy="${y}" r="6.5" fill="#1479ff" stroke="#fff" stroke-width="2.5"/>`}
+  $('map').innerHTML=`<svg viewBox="0 ${S.show==='all'?0:55} ${W} ${S.show==='all'?H:H-55}" role="group" aria-label="Map of ride waits">${pins}${me}</svg>`;
+}
+async function load(){if(busy)return;busy=true;
+  try{const r=await fetch('/seaworld/api/waits?t='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(15000)});if(!r.ok)throw 0;
+    const j=await r.json(),a=[...(j.rides||[]),...(j.lands||[]).flatMap(l=>l.rides)];if(!a.length)throw 0;live=a;err=''}
+  catch{err=live.length?'Could not refresh, showing last waits':'Could not load waits'}
+  busy=false;draw()}
+function locate(){if(!navigator.geolocation){$('locmsg').textContent='This browser has no location. Open the page in Safari or Chrome.';return}
+  if(watch!=null)navigator.geolocation.clearWatch(watch);
+  watch=navigator.geolocation.watchPosition(g=>{pos={lat:g.coords.latitude,lng:g.coords.longitude};$('loc').hidden=true;draw()},
+   e=>{if(!pos){$('loc').hidden=false;$('locmsg').textContent=e.code===1?'Location is blocked. Allow it for this site in your browser settings, then tap the button.':'Could not get your location yet. Tap to try again.'}},{enableHighAccuracy:true,maximumAge:10000,timeout:20000})}
+$('ref').onclick=load;$('locbtn').onclick=locate;
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.k)S[b.dataset.k]=b.dataset.v;else if(b.dataset.r)S.rode[b.dataset.r]=!S.rode[b.dataset.r];else return;save();draw()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();if(watch!=null)locate()}});
+draw();load();locate();setInterval(()=>{if(!document.hidden)load()},60000);
+}
+</script></body></html>
